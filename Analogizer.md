@@ -53,14 +53,14 @@ The Pocket's display modes (LCD filters and colors) are applied by the Pocket to
 | Format | Lines | Line rate | Frame / field rate |
 |---|---|---|---|
 | 240p | 264 | 15.77 kHz | 59.73 Hz |
-| 480i | 525 (two fields) | 15.69 kHz (nominal) | 59.73 fields/s |
+| 480i | 525 (two fields) | 15.68 kHz | 59.73 fields/s |
 | 480p (YPbPr) | 528 | 31.54 kHz | 59.73 Hz |
 | VGA (SVGA modes) | 528, 480 active | 31.54 kHz | 59.73 Hz |
 
 The frame rate is the one of the Game Boy, so no frame is dropped or repeated. The 31 kHz formats are **not** exact VESA or CEA timings: most CRT monitors accept them, some LCD monitors and capture devices may not. On SVGA the scanline setting of modes 6 to 8 applies; HQ2x (mode 9) looks like mode 5.
 
 ## 4. Latency
-The output runs a few lines behind the LCD of the emulated console, with no whole-frame buffer. By design: about 0.2 ms at the top of the picture, growing to about 6 ms at the bottom on the enlarged sizes, because the picture is drawn taller than the LCD scan.
+The output runs a few lines behind the LCD of the emulated console, with no whole-frame buffer (a ring of 128 rows). By design: about 0.2 ms at the top of the picture, growing to about 6 ms at the bottom on the enlarged sizes, because the picture is drawn taller than the LCD scan.
 
 ## 5. SNAC controllers
 DB15, NES, SNES, PSX (digital or analog) and N64, for up to two players (more only with a PC Engine multitap, for SGB games). A player with a SNAC controller keeps the Pocket layout: **R1** is fast forward. The keyboard and light gun SNAC types are not used by these cores.
@@ -69,6 +69,6 @@ DB15, NES, SNES, PSX (digital or analog) and N64, for up to two players (more on
 The link port is not used by the Analogizer and works as in the original cores, between two Pockets with a link cable, each with or without its own Analogizer.
 
 ## 7. How it works
-`src/gb/gb_crt.sv` stores the picture that `lcd.v` draws (after palettes, color correction and SGB border) in a RAM frame buffer of 15 bits per pixel, and shows it with its own sync generator. Both run from the same PLL, so the output frame is exactly as long as the LCD frame and stays a fixed distance behind it. When the phase is wrong (start up, a change of format) frames are stretched or shortened by at most 0.7 %, so the screen keeps its sync; locking takes a few seconds at most.
+`src/gb/gb_crt.sv` stores the rows that `lcd.v` draws (after palettes, color correction and SGB border) in a RAM ring of 128 rows, 15 bits per pixel, and shows it with its own sync generator. Both run from the same PLL, so the output frame is exactly as long as the LCD frame and stays a fixed distance behind it. When the phase is wrong (start up, a change of format) frames are stretched or shortened by at most 0.7 %, so the screen keeps its sync; locking takes a few seconds at most.
 
 Tests: `sim/crt/run.sh` (Verilator).

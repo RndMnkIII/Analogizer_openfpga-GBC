@@ -2,8 +2,8 @@
 // gb_crt - CRT / VGA output of the Game Boy picture for the Analogizer.
 // By Javier (RndMnkIII), 2026. The Pocket screen is not touched by this module.
 //
-// The picture that lcd.v draws (160x144, or 256x224 with the SGB border) is stored in a frame
-// buffer and shown with a video timing of its own:
+// The picture that lcd.v draws (160x144, or 256x224 with the SGB border) goes through a ring of
+// rows in RAM and is shown with a video timing of its own:
 //
 //   240p   15.77 kHz, 264 lines          1x (144 lines), 1.5x (216), 5:3 (240)
 //   480i   15.73 kHz, 525 lines          3x (432 lines)
@@ -51,25 +51,29 @@ module gb_crt #(
     localparam [1:0] M_240P = 2'd0, M_480I = 2'd1, M_480P = 2'd2, M_VGA = 2'd3;
 
     // ============================================================ frame buffer
-    reg [14:0] fb [0:57343];                   // RGB555, 256 x 224 at most
-    reg [15:0] waddr = 16'd0;
+    // A ring of 128 rows of 256 pixels, RGB555: the output is never more than 100 rows behind
+    // the LCD (5:3, the slowest reading, needs 96 + 3), so a whole frame is not needed.
+    reg [14:0] fb [0:32767];
+    reg [7:0]  wx = 8'd0, wy = 8'd0;
+    reg        line_open = 1'b0;
     reg        src_tgl = 1'b0;                 // flips on the first pixel of a source frame
 
     always @(posedge clk_w) begin
         if (ce_w) begin
             if (vbl_w) begin
-                waddr <= 16'd0;
+                wx <= 8'd0; wy <= 8'd0; line_open <= 1'b0;
             end else if (!hbl_w) begin
-                if (waddr < 16'd57344) begin
-                    fb[waddr] <= {rgb_w[23:19], rgb_w[15:11], rgb_w[7:3]};
-                    waddr <= waddr + 16'd1;
-                end
-                if (waddr == 16'd0) src_tgl <= ~src_tgl;
+                fb[{wy[6:0], wx}] <= {rgb_w[23:19], rgb_w[15:11], rgb_w[7:3]};
+                wx <= wx + 8'd1;
+                line_open <= 1'b1;
+                if (!line_open && wy == 8'd0) src_tgl <= ~src_tgl;
+            end else if (line_open) begin                  // end of a row
+                wx <= 8'd0; wy <= wy + 8'd1; line_open <= 1'b0;
             end
         end
     end
 
-    reg [15:0] raddr = 16'd0;
+    reg [14:0] raddr = 15'd0;
     reg [14:0] fb_q;
     always @(posedge clk) fb_q <= fb[raddr];
 
@@ -224,10 +228,6 @@ module gb_crt #(
     wire [1:0] mix_n = smooth_q && reach > {1'b0, d_den} ? 2'(reach - {1'b0, d_den}) : 2'd0;
     wire [7:0] row_b = row_n + 8'd1 >= src_h ? row_n : row_n + 8'd1;
 
-    function automatic [15:0] row_addr(input [7:0] y, input wide);
-        row_addr = wide ? {y, 8'd0} : {1'b0, y, 7'd0} + {3'd0, y, 5'd0};
-    endfunction
-
     reg        bank = 1'b0;              // line buffer bank being shown
     reg        fetch = 1'b0, fetch_b = 1'b0;
     reg [7:0]  col = 8'd0;
@@ -251,16 +251,16 @@ module gb_crt #(
                 pend_mix <= mix_n; pend_row <= row_n; pend_rowb <= row_b;
                 row_q <= row_n; rowb_q <= row_b;
                 fetch <= 1'b1; fetch_b <= 1'b0; col <= 8'd0;
-                raddr <= row_addr(row_n, border);
+                raddr <= {row_n[6:0], 8'd0};
             end
         end else if (fetch) begin
             if (col == 8'(src_w - 9'd1)) begin
                 col <= 8'd0;
                 if (fetch_b) fetch <= 1'b0;
-                else begin fetch_b <= 1'b1; raddr <= row_addr(rowb_q, border); end
+                else begin fetch_b <= 1'b1; raddr <= {rowb_q[6:0], 8'd0}; end
             end else begin
                 col <= col + 8'd1;
-                raddr <= raddr + 16'd1;
+                raddr <= raddr + 15'd1;
             end
         end
         // the data of raddr arrives one clock later
