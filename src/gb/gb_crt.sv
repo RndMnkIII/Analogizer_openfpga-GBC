@@ -51,27 +51,38 @@ module gb_crt #(
     localparam [1:0] M_240P = 2'd0, M_480I = 2'd1, M_480P = 2'd2, M_VGA = 2'd3;
 
     // ============================================================ frame buffer
-    // A ring of 128 rows of 256 pixels, RGB555: the output is never more than 100 rows behind
-    // the LCD (5:3, the slowest reading, needs 96 + 3), so a whole frame is not needed.
-    reg [14:0] fb [0:32767];
-    reg [7:0]  wx = 8'd0, wy = 8'd0;
-    reg        line_open = 1'b0;
+    // A ring of rows, RGB555, not a whole frame.
+    //   160x144: 128 rows of 160. The output is never more than 100 rows behind the LCD (5:3,
+    //            the slowest reading, needs 96 + 3).
+    //   256x224: 8 rows of 256. With the border the picture is read at the rate it is written
+    //            (1x, or 2x on 480 lines), 3 rows behind.
+    reg [14:0] fb [0:20479];
     reg        src_tgl = 1'b0;                 // flips on the first pixel of a source frame
+    reg [14:0] wbase = 15'd0;                  // address of the row being written
+    reg [7:0]  wx = 8'd0;
+    reg        line_open = 1'b0, first_row = 1'b1, wide = 1'b0;
+    wire [14:0] wnext = wide ? {4'd0, wbase[10:8] + 3'd1, 8'd0}
+                             : wbase == 15'd20320 ? 15'd0 : wbase + 15'd160;
 
     always @(posedge clk_w) begin
         if (ce_w) begin
             if (vbl_w) begin
-                wx <= 8'd0; wy <= 8'd0; line_open <= 1'b0;
+                wx <= 8'd0; wbase <= 15'd0; line_open <= 1'b0; first_row <= 1'b1;
+                wide <= border_w;
             end else if (!hbl_w) begin
-                fb[{wy[6:0], wx}] <= {rgb_w[23:19], rgb_w[15:11], rgb_w[7:3]};
+                fb[wbase + {7'd0, wx}] <= {rgb_w[23:19], rgb_w[15:11], rgb_w[7:3]};
                 wx <= wx + 8'd1;
                 line_open <= 1'b1;
-                if (!line_open && wy == 8'd0) src_tgl <= ~src_tgl;
+                if (!line_open && first_row) src_tgl <= ~src_tgl;
             end else if (line_open) begin                  // end of a row
-                wx <= 8'd0; wy <= wy + 8'd1; line_open <= 1'b0;
+                wx <= 8'd0; wbase <= wnext; line_open <= 1'b0; first_row <= 1'b0;
             end
         end
     end
+
+    function automatic [14:0] row_addr(input [7:0] y, input bordered);
+        row_addr = bordered ? {4'd0, y[2:0], 8'd0} : {1'b0, y[6:0], 7'd0} + {3'd0, y[6:0], 5'd0};
+    endfunction
 
     reg [14:0] raddr = 15'd0;
     reg [14:0] fb_q;
@@ -251,13 +262,13 @@ module gb_crt #(
                 pend_mix <= mix_n; pend_row <= row_n; pend_rowb <= row_b;
                 row_q <= row_n; rowb_q <= row_b;
                 fetch <= 1'b1; fetch_b <= 1'b0; col <= 8'd0;
-                raddr <= {row_n[6:0], 8'd0};
+                raddr <= row_addr(row_n, border);
             end
         end else if (fetch) begin
             if (col == 8'(src_w - 9'd1)) begin
                 col <= 8'd0;
                 if (fetch_b) fetch <= 1'b0;
-                else begin fetch_b <= 1'b1; raddr <= {rowb_q[6:0], 8'd0}; end
+                else begin fetch_b <= 1'b1; raddr <= row_addr(rowb_q, border); end
             end else begin
                 col <= col + 8'd1;
                 raddr <= raddr + 15'd1;
