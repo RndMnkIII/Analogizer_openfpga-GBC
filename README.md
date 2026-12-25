@@ -1,12 +1,14 @@
-# Gameboy/Game Boy Color for Analogue Pocket
+# Gameboy/Game Boy Color for Analogue Pocket, with Analogizer
+> **Analogizer branch** by [RndMnkIII](https://github.com/RndMnkIII): analog video (240p, 480i, 480p / VGA) and SNAC controllers through the [Analogizer](https://github.com/RndMnkIII/Analogizer) adapter. The link port works as usual. **Game cartridges are not supported**: the cartridge port is used by the Analogizer. Setup and options in **[Analogizer.md](Analogizer.md)**.
+
 Ported from the original core developed at https://github.com/MiSTer-devel/Gameboy_MiSTer
 
 Please report any issues encountered to this repo. Issues will be upstreamed as necessary.
 
 ## Installation
-To install the core, copy the `Assets`, `Cores`, and `Platform` folders over to the root of your SD card. Please note that Finder on macOS automatically _replaces_ folders, rather than merging them like Windows does, so you have to manually merge the folders.
+Copy the `Assets`, `Cores` and `Platforms` folders of the ZIP of each core to the root of your SD card. On macOS merge the folders by hand: Finder replaces them.
 
-Place the GBC bios in `/Assets/gbc/common` named "gbc_bios.bin", the GB bios in `/Assets/gb/common` named "gb_bios.bin", and the SGB bios in `/Assets/gb/common` named "sgb_boot.bin".
+Place the GBC bios in `/Assets/gbc/common` named "gbc_bios.bin", the GB bios in `/Assets/gb/common` named "gb_bios.bin", and the SGB bios in `/Assets/gb/common` named "sgb_boot.bin". For the Analogizer, `analogizer.bin` goes in `/Assets/analogizer/common`.
 
 
 ## Usage
@@ -23,7 +25,14 @@ ROMs should be placed in `/Assets/gbc/common`, and `/Assets/gb/common`
 * Custom Palettes (SGB)
 * Enhance GBA features
 * Save States and Sleep
-* External Cartridges
+* Analogizer video: 240p 1x, 1.5x and 5:3, 480i 3x, 480p / VGA 3x
+* SNAC controllers
+
+### Not supported in this branch
+* External cartridges (use the original cores)
+
+## Building
+GitHub Actions compiles both cores (Quartus 21.1) and packages them; see `.github/workflows/build.yml`. A tag with the version number publishes a release.
 
 ### In Progress
 ¯\\_(ツ)_/¯
