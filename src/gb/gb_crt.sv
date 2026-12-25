@@ -1,0 +1,401 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// gb_crt - CRT / VGA output of the Game Boy picture for the Analogizer.
+// By Javier (RndMnkIII), 2026. The Pocket screen is not touched by this module.
+//
+// The picture that lcd.v draws (160x144, or 256x224 with the SGB border) is stored in a frame
+// buffer and shown with a video timing of its own:
+//
+//   240p   15.77 kHz, 264 lines          1x (144 lines), 1.5x (216), 5:3 (240)
+//   480i   15.73 kHz, 525 lines          3x (432 lines)
+//   480p   31.54 kHz, 528 lines          3x (432 lines): YPbPr, or VGA on the SVGA modes
+//
+// With the SGB border (224 lines) the 240p modes show 1x and the 480 line modes 2x.
+//
+// Both timings come from the same PLL: a source frame is FRAME clocks of clk, exactly. The
+// output frame has the same length and is locked to a fixed distance behind the source, so
+// there is no tearing, no dropped or repeated frame and no double buffer. Each row is read a
+// few lines after the LCD wrote it. When the phase is wrong (start up, a new output mode, the
+// LCD enabled again) frames are stretched or shortened by at most STEP_MAX clocks until it is
+// right again, so the display never loses its sync.
+`default_nettype none
+
+module gb_crt #(
+    parameter [19:0] STEP_MAX = 20'd4096  // largest correction of one frame (0.7 %)
+) (
+    // ------------------------------------------------ source: output of lcd.v
+    input  wire        clk_w,            // 2 x clk
+    input  wire        ce_w,             // one clk_w cycle per LCD pixel
+    input  wire [23:0] rgb_w,
+    input  wire        hbl_w,
+    input  wire        vbl_w,
+    input  wire        border_w,         // 256x224 SGB picture (quasi-static)
+    input  wire        mono_w,           // the game picture is in the four DMG greys
+
+    // ------------------------------------------------ output
+    input  wire        clk,              // 33.554432 MHz
+    input  wire [2:0]  size,             // 0 1x, 1 1.5x, 2 5:3, 3 480i 3x, 4 480p 3x (YPbPr)
+    input  wire        smooth,           // blend rows on the non-integer sizes
+    input  wire [1:0]  palette,          // 0 as the core, 1 DMG green, 2 Pocket grey, 3 GB Light
+    input  wire [3:0]  video_type,       // Analogizer video type (analogizer.bin)
+
+    output reg  [23:0] out_rgb,
+    output reg         out_hs,           // VGA: active low
+    output reg         out_vs,           // VGA: active low
+    output reg         out_cs,           // composite sync, low = sync
+    output reg         out_de
+);
+
+    localparam [19:0] FRAME    = 20'd561792;   // 2128 x 264
+    localparam [19:0] LAG      = 20'd6384;     // 3 source lines behind the LCD
+
+    localparam [1:0] M_240P = 2'd0, M_480I = 2'd1, M_480P = 2'd2, M_VGA = 2'd3;
+
+    // ============================================================ frame buffer
+    reg [14:0] fb [0:57343];                   // RGB555, 256 x 224 at most
+    reg [15:0] waddr = 16'd0;
+    reg        src_tgl = 1'b0;                 // flips on the first pixel of a source frame
+
+    always @(posedge clk_w) begin
+        if (ce_w) begin
+            if (vbl_w) begin
+                waddr <= 16'd0;
+            end else if (!hbl_w) begin
+                if (waddr < 16'd57344) begin
+                    fb[waddr] <= {rgb_w[23:19], rgb_w[15:11], rgb_w[7:3]};
+                    waddr <= waddr + 16'd1;
+                end
+                if (waddr == 16'd0) src_tgl <= ~src_tgl;
+            end
+        end
+    end
+
+    reg [15:0] raddr = 16'd0;
+    reg [14:0] fb_q;
+    always @(posedge clk) fb_q <= fb[raddr];
+
+    reg [2:0] tgl_s = 3'd0;
+    reg       border_s = 1'b0, border_c = 1'b0, mono_s = 1'b0, mono_c = 1'b0;
+    always @(posedge clk) begin
+        tgl_s <= {tgl_s[1:0], src_tgl};
+        {border_c, border_s} <= {border_s, border_w};
+        {mono_c, mono_s} <= {mono_s, mono_w};
+    end
+    wire src_start = tgl_s[2] ^ tgl_s[1];
+
+    // ============================================================ output mode
+    // A 31 kHz picture is only sent to a display that asked for it: the SVGA modes, or YPbPr
+    // with the 480p size. On any other 15 kHz mode that size shows 480i.
+    wire [1:0] mode_req = video_type >= 4'd5 ? M_VGA :
+                          (size >= 3'd4 && video_type == 4'd2) ? M_480P :
+                          size >= 3'd3 ? M_480I : M_240P;
+
+    reg [1:0] mode = M_240P;
+    reg [2:0] size_q = 3'd1;
+    reg       border = 1'b0, smooth_q = 1'b0, mono = 1'b0;
+    reg [1:0] pal_q = 2'd0;
+
+    wire interlace = mode == M_480I;
+    wire low_rate  = mode == M_240P || mode == M_480I;
+
+    // picture: height in lines, width in clocks, rows per line = S / D
+    reg [9:0]  img_h;
+    reg [10:0] img_w;
+    reg [2:0]  s_num, d_den;
+    always @* begin
+        if (border) begin                                   // 256 x 224
+            if (mode == M_240P) begin img_h = 10'd224; s_num = 3'd1; d_den = 3'd1; end
+            else                begin img_h = 10'd448; s_num = 3'd1; d_den = 3'd2; end
+            img_w = low_rate ? 11'd1413 : 11'd683;
+        end else if (mode == M_240P) begin                  // 160 x 144
+            case (size_q)
+                3'd0:    begin img_h = 10'd144; s_num = 3'd1; d_den = 3'd1; img_w = 11'd883;  end
+                3'd1:    begin img_h = 10'd216; s_num = 3'd2; d_den = 3'd3; img_w = 11'd1325; end
+                default: begin img_h = 10'd240; s_num = 3'd3; d_den = 3'd5; img_w = 11'd1472; end
+            endcase
+        end else begin
+            img_h = 10'd432; s_num = 3'd1; d_den = 3'd3;
+            img_w = low_rate ? 11'd1325 : 11'd640;
+        end
+    end
+
+    wire [8:0] src_w = border ? 9'd256 : 9'd160;
+    wire [7:0] src_h = border ? 8'd224 : 8'd144;
+
+    // ============================================================ timing
+    // ticks per output frame (or field): lines, or half lines when interlaced
+    wire [9:0] ticks = mode == M_240P ? 10'd264 : mode == M_480I ? 10'd525 : 10'd528;
+
+    reg [19:0] period = FRAME;           // clocks of this output frame
+    reg [19:0] nco = 20'd0;
+    reg [19:0] fcnt = 20'd0;             // clocks since the output frame start
+    reg [9:0]  tick = 10'd0;
+    reg [10:0] hf = 11'd0;               // 480i: half line 0..1049; else the line
+    reg        field = 1'b0;
+    reg [11:0] cnt = 12'd0;              // clocks inside the output line
+    reg [11:0] tcnt = 12'd0;             // clocks inside the tick
+    reg [9:0]  vline = 10'd0;            // line since the frame start
+    reg        new_line = 1'b0;
+
+    wire step_ev = nco + {10'd0, ticks} >= period;
+    wire frame_end = step_ev && tick == ticks - 10'd1;
+
+    // vertical layout: first line and lines of the display area
+    wire [9:0] de_first = mode == M_240P ? 10'd19 : mode == M_480I ? (field ? 10'd284 : 10'd21) :
+                          mode == M_480P ? 10'd43 : 10'd38;
+    wire [9:0] de_lines = interlace || mode == M_240P ? 10'd240 : 10'd480;
+    wire [9:0] field_h  = interlace ? {1'b0, img_h[9:1]} : img_h;
+    wire [9:0] v_first  = de_first + ((de_lines - field_h) >> 1);
+
+    // ------------------------------------------------- lock to the source
+    // Clocks from the output frame start to the first picture line: 2128 a line (240p),
+    // 1064 a line (480p, VGA), 1070 a half line (480i; the first picture line is a half line later in the second).
+    // Interlaced: the same point of the field for both fields (their pictures start half a
+    // line apart), so the fields keep the same length.
+    wire [9:0]  first_tick = interlace ? 10'((10'd21 + ((10'd240 - {1'b0, img_h[9:1]}) >> 1)) << 1) : v_first;
+    wire [11:0] tick_len = mode == M_240P ? 12'd2128 : mode == M_480I ? 12'd1070 : 12'd1064;
+    reg  [19:0] t_first = 20'd0;
+    always @(posedge clk) t_first <= first_tick * tick_len;
+    wire [19:0] target = t_first - LAG;
+
+    wire [20:0] diff = {1'b0, fcnt} - {1'b0, target};
+    wire [19:0] ahead = diff[20] ? diff[19:0] + FRAME : diff[19:0];     // 0 .. FRAME-1
+    wire        late = ahead > (FRAME >> 1);                            // the output is behind
+    wire [19:0] behind = FRAME - ahead;
+    wire [19:0] corr_up = ahead > STEP_MAX ? STEP_MAX : ahead;
+    wire [19:0] corr_dn = behind > STEP_MAX ? STEP_MAX : behind;
+
+    reg        corr_pend = 1'b0;         // a correction waits for the next frame
+    reg        correcting = 1'b0;        // this frame is being corrected: do not measure
+    reg [19:0] next_period = FRAME;
+
+    always @(posedge clk) begin
+        new_line <= 1'b0;
+        fcnt <= fcnt + 20'd1;
+        cnt  <= cnt + 12'd1;
+        tcnt <= tcnt + 12'd1;
+        nco  <= step_ev ? nco + {10'd0, ticks} - period : nco + {10'd0, ticks};
+
+        if (src_start && !correcting && !corr_pend) begin
+            corr_pend   <= 1'b1;
+            next_period <= late ? FRAME - corr_dn : FRAME + corr_up;
+        end
+
+        if (frame_end) begin
+            tick <= 10'd0; tcnt <= 12'd0; fcnt <= 20'd0; nco <= 20'd0;
+            period     <= corr_pend ? next_period : FRAME;
+            correcting <= corr_pend && next_period != FRAME;
+            corr_pend  <= 1'b0;
+            size_q <= size; smooth_q <= smooth; pal_q <= palette;
+            border <= border_c; mono <= mono_c;
+            mode   <= mode_req;
+            if (mode_req != mode) begin                     // restart the raster
+                field <= 1'b0; hf <= 11'd0; vline <= 10'd0; cnt <= 12'd0; new_line <= 1'b1;
+            end else if (interlace && !field) begin         // second field: mid line
+                field <= 1'b1; hf <= 11'd525;
+            end else begin
+                field <= 1'b0; hf <= 11'd0; vline <= 10'd0; cnt <= 12'd0; new_line <= 1'b1;
+            end
+        end else if (step_ev) begin
+            tick <= tick + 10'd1;
+            tcnt <= 12'd0;
+            hf   <= hf + 11'd1;
+            if (!interlace || hf[0]) begin                  // a line starts
+                cnt <= 12'd0; new_line <= 1'b1;
+                vline <= interlace ? 10'((hf + 11'd1) >> 1) : 10'(hf + 11'd1);
+            end
+        end
+    end
+
+    // ============================================================ rows of the next line
+    // While a line is shown, the two source rows of the next one are read into line buffers.
+    wire [9:0] vnext = vline + 10'd1;
+    wire       next_in = vnext >= v_first && vnext < v_first + field_h;
+    wire [2:0] adv = interlace ? {s_num[1:0], 1'b0} : s_num;        // rows * D per field line
+
+    reg [7:0]  row = 8'd0;               // source row of the next line
+    reg [2:0]  acc = 3'd0;               // and its position inside the row, in 1/D
+    wire       first = vnext == v_first;
+    wire [3:0] asum = {1'b0, acc} + {1'b0, adv};
+    wire       wrap = asum >= {1'b0, d_den};
+    wire [7:0] row_n = first ? 8'd0 : row + {7'd0, wrap};
+    wire [2:0] acc_n = first ? (interlace && field ? s_num : 3'd0) :
+                       wrap ? 3'(asum - {1'b0, d_den}) : asum[2:0];
+    wire [3:0] reach = {1'b0, acc_n} + {1'b0, s_num};               // end of the output line
+    wire [1:0] mix_n = smooth_q && reach > {1'b0, d_den} ? 2'(reach - {1'b0, d_den}) : 2'd0;
+    wire [7:0] row_b = row_n + 8'd1 >= src_h ? row_n : row_n + 8'd1;
+
+    function automatic [15:0] row_addr(input [7:0] y, input wide);
+        row_addr = wide ? {y, 8'd0} : {1'b0, y, 7'd0} + {3'd0, y, 5'd0};
+    endfunction
+
+    reg        bank = 1'b0;              // line buffer bank being shown
+    reg        fetch = 1'b0, fetch_b = 1'b0;
+    reg [7:0]  col = 8'd0;
+    reg [7:0]  row_q = 8'd0, rowb_q = 8'd0;
+    reg        pend_on = 1'b0, show_on = 1'b0;
+    reg [1:0]  pend_mix = 2'd0, show_mix = 2'd0;
+    reg [7:0]  pend_row = 8'd0, show_rowa = 8'd0, show_rowb = 8'd0, pend_rowb = 8'd0;
+
+    reg        we = 1'b0, we_b = 1'b0;
+    reg [8:0]  wa = 9'd0;
+    reg [14:0] lba [0:511];
+    reg [14:0] lbb [0:511];
+
+    always @(posedge clk) begin
+        if (new_line) begin
+            show_on <= pend_on; show_mix <= pend_mix; show_rowa <= pend_row; show_rowb <= pend_rowb;
+            bank    <= ~bank;
+            pend_on <= next_in;
+            if (next_in) begin
+                row <= row_n; acc <= acc_n;
+                pend_mix <= mix_n; pend_row <= row_n; pend_rowb <= row_b;
+                row_q <= row_n; rowb_q <= row_b;
+                fetch <= 1'b1; fetch_b <= 1'b0; col <= 8'd0;
+                raddr <= row_addr(row_n, border);
+            end
+        end else if (fetch) begin
+            if (col == 8'(src_w - 9'd1)) begin
+                col <= 8'd0;
+                if (fetch_b) fetch <= 1'b0;
+                else begin fetch_b <= 1'b1; raddr <= row_addr(rowb_q, border); end
+            end else begin
+                col <= col + 8'd1;
+                raddr <= raddr + 16'd1;
+            end
+        end
+        // the data of raddr arrives one clock later
+        we   <= fetch && !new_line;
+        we_b <= fetch_b;
+        wa   <= {~bank, col};
+        if (we && !we_b) lba[wa] <= fb_q;
+        if (we &&  we_b) lbb[wa] <= fb_q;
+    end
+
+    // ============================================================ horizontal
+    wire [11:0] hs_w = mode == M_VGA ? 12'd128 : mode == M_480P ? 12'd79 : 12'd158;
+    wire [11:0] de_h = mode == M_VGA ? 12'd192 : mode == M_480P ? 12'd151 : 12'd316;
+    wire [11:0] de_w = mode == M_VGA ? 12'd853 : mode == M_480P ? 12'd895 : 12'd1767;
+    wire [11:0] img_x = de_h + ((de_w - {1'b0, img_w}) >> 1);
+
+    reg        h_on = 1'b0;
+    reg [10:0] h_n = 11'd0;              // clocks inside the picture
+    reg [11:0] h_acc = 12'd0;
+    reg [7:0]  x = 8'd0;
+    wire [11:0] h_sum = h_acc + {3'd0, src_w};
+
+    always @(posedge clk) begin
+        if (cnt == img_x) begin
+            h_on <= show_on; h_n <= 11'd0; h_acc <= 12'd0; x <= 8'd0;
+        end else if (h_on) begin
+            h_n <= h_n + 11'd1;
+            if (h_n == img_w - 11'd1) h_on <= 1'b0;
+            if (h_sum >= {1'b0, img_w}) begin h_acc <= h_sum - {1'b0, img_w}; x <= x + 8'd1; end
+            else h_acc <= h_sum;
+        end
+    end
+
+    // ============================================================ pipeline
+    wire de_v = vline >= de_first && vline < de_first + de_lines;
+    wire de0  = de_v && cnt >= de_h && cnt < de_h + de_w;
+
+    // syncs
+    wire [10:0] hfield = hf >= 11'd525 ? hf - 11'd525 : hf;         // half line inside the field
+    wire        i_broad = hfield >= 11'd6 && hfield < 11'd12;
+    wire        i_low = hfield < 11'd18 ? tcnt < (i_broad ? 12'd912 : 12'd77)
+                                        : !hf[0] && cnt < hs_w;
+    wire [9:0]  vs_lines = mode == M_480P ? 10'd6 : mode == M_VGA ? 10'd2 : 10'd3;
+    wire        p_vsync = vline < vs_lines;
+    wire        p_low = cnt < (p_vsync ? tick_len - hs_w : hs_w);
+    wire        hs0 = interlace ? !hf[0] && cnt < hs_w : cnt < hs_w;
+    wire        vs0 = interlace ? i_broad : p_vsync;
+    wire        cs0 = ~(interlace ? i_low : p_low);
+
+    // stage 1: line buffers
+    reg [14:0] qa, qb;
+    reg        on1 = 1'b0, de1 = 1'b0, hs1 = 1'b0, vs1 = 1'b0, cs1 = 1'b1;
+    reg [7:0]  x1 = 8'd0;
+    always @(posedge clk) begin
+        qa <= lba[{bank, x}];
+        qb <= lbb[{bank, x}];
+        x1 <= x;
+        {on1, de1, hs1, vs1, cs1} <= {h_on, de0, hs0, vs0, cs0};
+    end
+
+    // stage 2: colours. The greys of a monochrome game take the chosen palette.
+    function automatic [23:0] colour(input [14:0] p, input map, input [1:0] pal);
+        reg [1:0] shade;
+        reg       is_grey;
+        begin
+            is_grey = p[14:10] == p[9:5] && p[9:5] == p[4:0];
+            case (p[4:0])
+                5'd31:   shade = 2'd0;
+                5'd21:   shade = 2'd1;
+                5'd10:   shade = 2'd2;
+                5'd0:    shade = 2'd3;
+                default: begin shade = 2'd0; is_grey = 1'b0; end
+            endcase
+            case ({map && is_grey, pal, shade})
+                // DMG green
+                5'b1_01_00: colour = 24'h9BBC0F;
+                5'b1_01_01: colour = 24'h8BAC0F;
+                5'b1_01_10: colour = 24'h306230;
+                5'b1_01_11: colour = 24'h0F380F;
+                // Pocket grey
+                5'b1_10_00: colour = 24'hC4CFA1;
+                5'b1_10_01: colour = 24'h8B956D;
+                5'b1_10_10: colour = 24'h4D533C;
+                5'b1_10_11: colour = 24'h1F1F1F;
+                // Game Boy Light
+                5'b1_11_00: colour = 24'h00B581;
+                5'b1_11_01: colour = 24'h009A71;
+                5'b1_11_10: colour = 24'h00694A;
+                5'b1_11_11: colour = 24'h004F3B;
+                default: colour = {p[14:10], p[14:12], p[9:5], p[9:7], p[4:0], p[4:2]};
+            endcase
+        end
+    endfunction
+
+    // the SGB border around the game keeps its own colours
+    function automatic in_game(input [7:0] px, input [7:0] py, input bordered);
+        in_game = !bordered || (px >= 8'd48 && px < 8'd208 && py >= 8'd40 && py < 8'd184);
+    endfunction
+
+    reg [23:0] ca, cb;
+    reg [1:0]  k2 = 2'd0;
+    reg        half2 = 1'b0;
+    reg        de2 = 1'b0, hs2 = 1'b0, vs2 = 1'b0, cs2 = 1'b1;
+    always @(posedge clk) begin
+        ca <= on1 ? colour(qa, mono && pal_q != 2'd0 && in_game(x1, show_rowa, border), pal_q) : 24'd0;
+        cb <= on1 ? colour(qb, mono && pal_q != 2'd0 && in_game(x1, show_rowb, border), pal_q) : 24'd0;
+        k2 <= show_mix;
+        half2 <= d_den == 3'd3;             // 1.5x: the two rows share the line in halves
+        {de2, hs2, vs2, cs2} <= {de1, hs1, vs1, cs1};
+    end
+
+    // stage 3: blend
+    function automatic [7:0] blend(input [7:0] a, input [7:0] b, input [1:0] k, input half);
+        reg [9:0]  sum;
+        reg [19:0] third;
+        begin
+            sum = k == 2'd1 ? {1'b0, a, 1'b0} + {2'd0, b} : {1'b0, b, 1'b0} + {2'd0, a};
+            third = sum * 20'd683;          // / 3, exact for sums up to 765
+            if (k == 2'd0)  blend = a;
+            else if (half)  blend = 8'(({1'b0, a} + {1'b0, b}) >> 1);
+            else            blend = third[18:11];
+        end
+    endfunction
+
+    wire vga = mode == M_VGA;
+    always @(posedge clk) begin
+        out_rgb <= !de2 ? 24'd0 : {blend(ca[23:16], cb[23:16], k2, half2),
+                                   blend(ca[15:8],  cb[15:8],  k2, half2),
+                                   blend(ca[7:0],   cb[7:0],   k2, half2)};
+        out_de <= de2;
+        out_hs <= hs2 ^ vga;
+        out_vs <= vs2 ^ vga;
+        out_cs <= cs2;
+    end
+
+endmodule
+
+`default_nettype wire

@@ -805,6 +805,8 @@ set_global_assignment -name VHDL_FILE gb/speedcontrol.vhd
 set_global_assignment -name VERILOG_FILE gb/sgb.v
 set_global_assignment -name SYSTEMVERILOG_FILE gb/sdram.sv
 set_global_assignment -name VERILOG_FILE gb/lcd.v
+set_global_assignment -name SYSTEMVERILOG_FILE gb/gb_crt.sv
+set_global_assignment -name QIP_FILE analogizer/analogizer.qip
 set_global_assignment -name VERILOG_FILE gb/gb.v
 set_global_assignment -name VERILOG_FILE gb/cart.v
 set_global_assignment -name SYSTEMVERILOG_FILE core/core_top.sv
