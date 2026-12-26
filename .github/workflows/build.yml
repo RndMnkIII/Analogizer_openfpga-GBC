@@ -114,7 +114,8 @@ jobs:
   # The version in both core.json files must match .github/release-tag.
   # Publishes the release named in .github/release-tag (notes: .github/release-notes.md)
   # once, after a successful build on the analogizer branch. CI creates the tag.
-  # An existing release is never replaced.
+  # A push whose head commit message holds [republish] replaces that release (and moves
+  # its tag to this commit); any other push leaves an existing release alone.
   release:
     name: Release
     needs: [sim, build]
@@ -129,10 +130,16 @@ jobs:
         id: tag
         env:
           GH_TOKEN: ${{ github.token }}
+          HEAD_MSG: ${{ github.event.head_commit.message }}
         run: |
           [ -f .github/release-tag ] || { echo "no release-tag"; exit 0; }
           tag=$(tr -d ' \r\n' < .github/release-tag)
-          if gh release view "$tag" >/dev/null 2>&1; then echo "$tag already published"; exit 0; fi
+          if gh release view "$tag" >/dev/null 2>&1; then
+            case "$HEAD_MSG" in
+              *"[republish]"*) echo "replace=yes" >> "$GITHUB_OUTPUT" ;;
+              *) echo "$tag already published"; exit 0 ;;
+            esac
+          fi
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
 
       - uses: actions/download-artifact@v4
@@ -150,6 +157,8 @@ jobs:
           for z in GB GBC; do
             [ -f "Analogizer-$z-Pocket-$TAG.zip" ] || { echo "release-tag $TAG does not match the version in core.json"; exit 1; }
           done
+          # Delete only once the new ZIPs are here
+          if [ "${{ steps.tag.outputs.replace }}" = yes ]; then gh release delete "$TAG" --cleanup-tag -y; fi
           gh release create "$TAG" Analogizer-*-Pocket-"$TAG".zip \
             --target "$GITHUB_SHA" --title "Game Boy / Game Boy Color with Analogizer $TAG" \
             --notes-file .github/release-notes.md
