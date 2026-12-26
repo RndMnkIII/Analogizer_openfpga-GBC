@@ -26,4 +26,7 @@ with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
                 sys.exit("forbidden file in pkg: %s" % f)
             z.write(f, f.relative_to(pkg).as_posix())
     z.writestr("Cores/%s/%s" % (core.name, name), bitstream)
+    # Keep the empty folders where the user puts BIOS, ROMs and analogizer.bin
+    for keep in sorted(pkg.rglob(".gitkeep")):
+        z.writestr(keep.parent.relative_to(pkg).as_posix() + "/", b"")
 print("wrote", out)
