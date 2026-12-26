@@ -15,12 +15,14 @@
 // output frame has the same length and is locked to a fixed distance behind the source, so
 // there is no tearing, no dropped or repeated frame and no double buffer. Each row is read a
 // few lines after the LCD wrote it. When the phase is wrong (start up, a new output mode, the
-// LCD enabled again) frames are stretched or shortened by at most STEP_MAX clocks until it is
-// right again, so the display never loses its sync.
+// LCD enabled again) whole lines are added to or removed from the end of the frames (at most
+// LINE_MAX of 2128 clocks each), and what is left below one line is stretched by at most
+// FINE_MAX clocks a frame. The line frequency so stays put and the display keeps its lock.
 `default_nettype none
 
 module gb_crt #(
-    parameter [19:0] STEP_MAX = 20'd4096  // largest correction of one frame (0.7 %)
+    parameter [2:0]  LINE_MAX = 3'd4,     // lines of 2128 clocks added or removed in one frame
+    parameter [19:0] FINE_MAX = 20'd512   // and, below one line, clocks a frame (0.1 %)
 ) (
     // ------------------------------------------------ source: output of lcd.v
     input  wire        clk_w,            // 2 x clk
@@ -138,7 +140,7 @@ module gb_crt #(
 
     // ============================================================ timing
     // ticks per output frame (or field): lines, or half lines when interlaced
-    wire [9:0] ticks = mode == M_240P ? 10'd264 : mode == M_480I ? 10'd525 : 10'd528;
+    reg [9:0] ticks = 10'd264;
 
     reg [19:0] period = FRAME;           // clocks of this output frame
     reg [19:0] nco = 20'd0;
@@ -172,16 +174,30 @@ module gb_crt #(
     always @(posedge clk) t_first <= first_tick * tick_len;
     wire [19:0] target = t_first - LAG;
 
-    wire [20:0] diff = {1'b0, fcnt} - {1'b0, target};
-    wire [19:0] ahead = diff[20] ? diff[19:0] + FRAME : diff[19:0];     // 0 .. FRAME-1
-    wire        late = ahead > (FRAME >> 1);                            // the output is behind
-    wire [19:0] behind = FRAME - ahead;
-    wire [19:0] corr_up = ahead > STEP_MAX ? STEP_MAX : ahead;
-    wire [19:0] corr_dn = behind > STEP_MAX ? STEP_MAX : behind;
+    // The frame being shown may itself be longer or shorter than FRAME (a correction): that part
+    // of the error is already dealt with, so every frame can be measured.
+    wire signed [21:0] diff = $signed({2'b0, fcnt}) - $signed({2'b0, target})
+                              - ($signed({2'b0, period}) - $signed({2'b0, FRAME}));
+    wire signed [21:0] diff_w = diff < 0 ? diff + $signed({2'b0, FRAME}) : diff;
+    wire [19:0] ahead = diff_w >= $signed({2'b0, FRAME}) ? 20'(diff_w - $signed({2'b0, FRAME}))
+                                                         : 20'(diff_w);    // 0 .. FRAME-1
+    wire        late = ahead > (FRAME >> 1);                               // the output is behind
+    wire [19:0] err = late ? FRAME - ahead : ahead;
+    wire [2:0]  whole = err >= 20'd8512 ? 3'd4 : err >= 20'd6384 ? 3'd3 :  // lines of 2128 in err
+                        err >= 20'd4256 ? 3'd2 : err >= 20'd2128 ? 3'd1 : 3'd0;
+    wire [2:0]  lines_now = whole > LINE_MAX ? LINE_MAX : whole;
 
     reg        corr_pend = 1'b0;         // a correction waits for the next frame
-    reg        correcting = 1'b0;        // this frame is being corrected: do not measure
-    reg [19:0] next_period = FRAME;
+    reg        corr_long = 1'b0;         // 1: longer frame, 0: shorter
+    reg [2:0]  corr_lines = 3'd0;        // whole lines
+    reg [19:0] corr_fine = 20'd0;        // or clocks, when less than a line is left
+
+    // A line is one tick (240p) or two (480p, VGA, and the half lines of 480i). Whole lines keep
+    // the parity of the half lines, so the interlace is not disturbed.
+    wire [19:0] line_clk = mode_req == M_480I ? 20'd2140 : 20'd2128;
+    wire [9:0]  base_ticks = mode_req == M_240P ? 10'd264 : mode_req == M_480I ? 10'd525 : 10'd528;
+    wire [9:0]  add_ticks = mode_req == M_240P ? {7'd0, corr_lines} : {6'd0, corr_lines, 1'b0};
+    wire [19:0] delta = corr_lines == 3'd0 ? corr_fine : 20'(corr_lines * line_clk);
 
     always @(posedge clk) begin
         new_line <= 1'b0;
@@ -190,15 +206,18 @@ module gb_crt #(
         tcnt <= tcnt + 12'd1;
         nco  <= step_ev ? nco + {10'd0, ticks} - period : nco + {10'd0, ticks};
 
-        if (src_start && !correcting && !corr_pend) begin
-            corr_pend   <= 1'b1;
-            next_period <= late ? FRAME - corr_dn : FRAME + corr_up;
+        if (src_start && !corr_pend) begin
+            corr_pend  <= 1'b1;
+            corr_long  <= !late;
+            corr_lines <= lines_now;
+            corr_fine  <= lines_now != 3'd0 ? 20'd0 : err > FINE_MAX ? FINE_MAX : err;
         end
 
         if (frame_end) begin
             tick <= 10'd0; tcnt <= 12'd0; fcnt <= 20'd0; nco <= 20'd0;
-            period     <= corr_pend ? next_period : FRAME;
-            correcting <= corr_pend && next_period != FRAME;
+            period     <= !corr_pend ? FRAME : corr_long ? FRAME + delta : FRAME - delta;
+            ticks      <= !corr_pend ? base_ticks :
+                          corr_long  ? base_ticks + add_ticks : base_ticks - add_ticks;
             corr_pend  <= 1'b0;
             size_q <= size; smooth_q <= smooth; pal_q <= palette;
             border <= border_c; mono <= mono_c;
@@ -310,7 +329,7 @@ module gb_crt #(
     wire de0  = de_v && cnt >= de_h && cnt < de_h + de_w;
 
     // syncs
-    wire [10:0] hfield = hf >= 11'd525 ? hf - 11'd525 : hf;         // half line inside the field
+    wire [10:0] hfield = field ? hf - 11'd525 : hf;                // half line inside the field
     wire        i_broad = hfield >= 11'd6 && hfield < 11'd12;
     wire        i_low = hfield < 11'd18 ? tcnt < (i_broad ? 12'd912 : 12'd77)
                                         : !hf[0] && cnt < hs_w;

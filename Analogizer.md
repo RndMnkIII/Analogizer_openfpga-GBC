@@ -3,7 +3,7 @@
 This branch adds [Analogizer](https://github.com/RndMnkIII/Analogizer) support to budude2's Game Boy and Game Boy Color cores for the Analogue Pocket: analog video for CRT TVs, PVMs and VGA monitors, and SNAC controllers. The Pocket screen, the Dock, the link port, saves, save states and sleep work as in the original cores.
 
 * Cores: `RndMnkIII.GB_Analogizer` and `RndMnkIII.GBC_Analogizer`. They are separate cores that install next to `budude2.GB` / `budude2.GBC`, and share with them the BIOS files and ROMs in `Assets/gb/common` and `Assets/gbc/common`. Saves follow the ROM, so they are shared too.
-* Version 1.4.1 is based on budude2's 1.4.0.
+* Version 1.4.2 is based on budude2's 1.4.0.
 
 ## 1. Requirements
 * An Analogizer adapter in the cartridge port.
@@ -75,6 +75,6 @@ The link port is not used by the Analogizer and works between two Pockets with a
 `sim/link/run.sh` tests two ports crossed with independent clocks and cable delay, at all speeds. It has not been tested between two real Pockets.
 
 ## 7. How it works
-`src/gb/gb_crt.sv` stores the rows that `lcd.v` draws (after palettes, color correction and SGB border) in a RAM ring of rows (128 rows of 160 pixels, or 8 of 256 with the SGB border), 15 bits per pixel, and shows it with its own sync generator. Both run from the same PLL, so the output frame is exactly as long as the LCD frame and stays a fixed distance behind it. When the phase is wrong (start up, a change of format) frames are stretched or shortened by at most 0.7 %, so the screen keeps its sync; locking takes a few seconds at most.
+`src/gb/gb_crt.sv` stores the rows that `lcd.v` draws (after palettes, color correction and SGB border) in a RAM ring of rows (128 rows of 160 pixels, or 8 of 256 with the SGB border), 15 bits per pixel, and shows it with its own sync generator. Both run from the same PLL, so the output frame is exactly as long as the LCD frame and stays a fixed distance behind it. When the phase is wrong (start up, a change of format) up to 4 whole lines a frame are added to or removed from the vertical blanking (the rest, below one line, is stretched by at most 0.1 %), so the line frequency stays put and the screen keeps its sync; locking takes about a second at most.
 
 Tests: `sim/crt/run.sh` (Verilator).

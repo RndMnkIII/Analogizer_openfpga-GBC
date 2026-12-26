@@ -2,7 +2,7 @@
 // Testbench of gb_crt: a source raster as lcd.v draws it, and checks on the output:
 // geometry of every picture line, source rows in order, one source frame per output
 // field (no tearing), line and field periods, and the distance to the source.
-module tb #(parameter [19:0] STEP = 20'd65536, parameter int SETTLE = 40);
+module tb #(parameter int SETTLE = 70);
     reg clk_w = 0, clk = 0;
     always #1 clk_w = ~clk_w;
     initial forever begin #1 clk = 1; #2 clk = 0; #1; end   // half the rate, edges aligned
@@ -45,7 +45,7 @@ module tb #(parameter [19:0] STEP = 20'd65536, parameter int SETTLE = 40);
     // ---------------------------------------------------------------- device
     wire [23:0] rgb;
     wire hs, vs, cs, de;
-    gb_crt #(.STEP_MAX(STEP)) dut (
+    gb_crt dut (
         .clk_w(clk_w), .ce_w(ce_w), .rgb_w(rgb_w), .hbl_w(hbl_w), .vbl_w(vbl_w),
         .border_w(border[0]), .mono_w(1'b0),
         .clk(clk), .size(3'(size)), .smooth(1'b0), .palette(2'd0), .video_type(4'(vt)),
@@ -156,8 +156,25 @@ module tb #(parameter [19:0] STEP = 20'd65536, parameter int SETTLE = 40);
         return dut.field;
     endfunction
 
+    // the line period must not move, not even while the lock is being sought
+    longint t_hs = 0;
+    int hmin = 1000000, hmax = 0;
+    always @(posedge clk) begin
+        if (hsn && !hs_d) begin
+            if (fields > 2) begin
+                int hp;
+                hp = int'(t - t_hs);
+                if (hp < hmin) hmin = hp;
+                if (hp > hmax) hmax = hp;
+            end
+            t_hs <= t;
+        end
+    end
+
     initial begin
         wait (fields > SETTLE + 12);
+        $display("  line %0d..%0d clk", hmin, hmax);
+        if (hmax - hmin > (mode == 1 ? 24 : 6)) begin errors++; $display("  FAIL line period moves"); end
         $display("size %0d vt %0d border %0d phase %0d: mode %0d, %0d lines checked, field %0d..%0d clk, first line %0d..%0d clk behind the source, %0d errors",
                  size, vt, border, phase, mode, checks, minper, maxper, minlag, maxlag, errors);
         if (minlag < 4000 || maxlag > 9000) begin errors++; $display("  FAIL distance to the source"); end
