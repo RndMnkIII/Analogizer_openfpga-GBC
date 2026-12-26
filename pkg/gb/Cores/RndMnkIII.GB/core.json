@@ -10,8 +10,8 @@
       "description": "Game Boy",
       "author": "RndMnkIII",
       "url": "https://github.com/RndMnkIII/Analogizer_openfpga-GBC",
-      "version": "1.4.0",
-      "date_release": "2026-12-25"
+      "version": "1.4.1",
+      "date_release": "2026-12-26"
     },
     "framework": {
       "target_product": "Analogue Pocket",

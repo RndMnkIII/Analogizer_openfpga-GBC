@@ -111,7 +111,7 @@ jobs:
             src/output_files/*.summary
           if-no-files-found: ignore
 
-  # A tag with the version number (the one of budude2's release, e.g. 1.4.0) publishes both cores.
+  # The version in both core.json files must match .github/release-tag.
   # Publishes the release named in .github/release-tag (notes: .github/release-notes.md)
   # once, after a successful build on the analogizer branch. CI creates the tag.
   # An existing release is never replaced.

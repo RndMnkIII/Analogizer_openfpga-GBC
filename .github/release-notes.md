@@ -1,4 +1,4 @@
-Game Boy and Game Boy Color cores 1.4.0 (budude2) with Analogizer support.
+Game Boy and Game Boy Color cores 1.4.1: budude2's 1.4.0 with Analogizer support.
 
 **Not tested on real hardware yet.**
 
