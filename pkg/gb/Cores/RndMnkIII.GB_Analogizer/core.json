@@ -6,7 +6,7 @@
         "gb",
         "analogizer"
       ],
-      "shortname": "GB",
+      "shortname": "GB_Analogizer",
       "description": "Game Boy",
       "author": "RndMnkIII",
       "url": "https://github.com/RndMnkIII/Analogizer_openfpga-GBC",

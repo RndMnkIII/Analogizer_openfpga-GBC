@@ -93,7 +93,7 @@ jobs:
 
       - name: Package
         run: |
-          version=$(python3 -c "import json;print(json.load(open('pkg/${{ matrix.variant }}/Cores/RndMnkIII.${{ matrix.name }}/core.json'))['core']['metadata']['version'])")
+          version=$(python3 -c "import json;print(json.load(open('pkg/${{ matrix.variant }}/Cores/RndMnkIII.${{ matrix.name }}_Analogizer/core.json'))['core']['metadata']['version'])")
           python3 tools/package.py ${{ matrix.variant }} src/output_files/ap_core.rbf "Analogizer-${{ matrix.name }}-Pocket-$version.zip"
 
       - uses: actions/upload-artifact@v4

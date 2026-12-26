@@ -6,7 +6,7 @@
         "gbc",
         "analogizer"
       ],
-      "shortname": "GBC",
+      "shortname": "GBC_Analogizer",
       "description": "Game Boy Color",
       "author": "RndMnkIII",
       "url": "https://github.com/RndMnkIII/Analogizer_openfpga-GBC",
