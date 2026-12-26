@@ -32,7 +32,7 @@ ROMs should be placed in `/Assets/gbc/common`, and `/Assets/gb/common`
 * External cartridges (use the original cores)
 
 ## Building
-GitHub Actions compiles both cores (Quartus 21.1) and packages them; see `.github/workflows/build.yml`. A tag with the version number publishes a release.
+GitHub Actions compiles both cores (Quartus 21.1) and packages them; see `.github/workflows/build.yml`. After a successful build on `analogizer`, CI publishes the release named in `.github/release-tag` if it does not exist yet.
 
 ### In Progress
 ¯\\_(ツ)_/¯
