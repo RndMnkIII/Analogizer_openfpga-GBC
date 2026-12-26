@@ -3,7 +3,7 @@
 This version adds [Analogizer](https://github.com/RndMnkIII/Analogizer) support to budude2's Game Boy and Game Boy Color cores for the Analogue Pocket: analog video for CRT TVs, PVMs and VGA monitors, and SNAC controllers. The Pocket screen, the Dock, the link port, saves, save states and sleep work as in the original cores.
 
 * Cores: `RndMnkIII.GB_Analogizer` and `RndMnkIII.GBC_Analogizer`. They are separate cores that install next to `budude2.GB` / `budude2.GBC`, and share with them the BIOS files and ROMs in `Assets/gb/common` and `Assets/gbc/common`. Saves follow the ROM, so they are shared too.
-* Version 1.4.2 is based on budude2's 1.4.0.
+* Version 1.4.3 is based on budude2's 1.4.0.
 
 ## 1. Requirements
 * An Analogizer adapter in the cartridge port.
