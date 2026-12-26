@@ -43,6 +43,7 @@ With **Enable SGB** and **Enable Border** the picture is 256x224. The 240p sizes
 | Option | What it does |
 |---|---|
 | **CRT rows** | Sharp: each output line is one LCD row (rows look 1 or 2 lines tall at 1.5x and 5:3). Smooth: lines that cover two rows are blended. No effect on whole-number sizes. |
+| **CRT sync** | **Stable** (default): fixed video timing and a triple frame buffer in PSRAM; no shaking or broken frames when the game restarts the LCD, up to one frame of delay. **Low latency**: 3 LCD lines of delay, the output follows the LCD; after a restart of the LCD the picture may be broken for a moment. |
 | **CRT palette** (GB only) | For monochrome games. **As core**: greys, or the custom / automatic palette of the original core. **DMG green**, **Pocket grey** and **GB Light** are approximations made for the analog output; they are not read from the Pocket. |
 | **SNAC pads** | Replaces the player assignment of `analogizer.bin`. |
 | **SNAC PSX rumble** | Rumble games drive the motors of a PSX pad on SNAC. |
@@ -75,6 +76,9 @@ The link port is not used by the Analogizer and works between two Pockets with a
 `sim/link/run.sh` tests two ports crossed with independent clocks and cable delay, at all speeds. It has not been tested between two real Pockets.
 
 ## 7. How it works
-`src/gb/gb_crt.sv` stores the rows that `lcd.v` draws (after palettes, color correction and SGB border) in a RAM ring of rows (128 rows of 160 pixels, or 8 of 256 with the SGB border), 15 bits per pixel, and shows it with its own sync generator. Both run from the same PLL, so the output frame is exactly as long as the LCD frame and stays a fixed distance behind it. When the phase is wrong (start up, a change of format) up to 4 whole lines a frame are added to or removed from the vertical blanking (the rest, below one line, is stretched by at most 0.1 %), so the line frequency stays put and the screen keeps its sync; locking takes about a second at most.
+`src/gb/gb_crt.sv` takes the picture that `lcd.v` draws (after palettes, color correction and SGB border), 15 bits per pixel, and shows it with its own sync generator. Both run from the same PLL, so the output frame is exactly as long as the LCD frame. **CRT sync** selects how the two are joined:
+
+* **Stable:** complete frames go through a triple buffer in the two PSRAM chips (even pixels in one, odd in the other). The video timing never changes; the delay is up to one frame.
+* **Low latency:** a ring of rows in block RAM (128 rows of 160 pixels, or 8 of 256 with the SGB border) and an output that stays a fixed distance behind the LCD. When the phase is wrong (start up, a change of format, the LCD restarted) up to 4 whole lines a frame are added to or removed from the vertical blanking (the rest, below one line, is stretched by at most 0.1 %), so the line frequency stays put; locking takes about a second at most.
 
 Tests: `sim/crt/run.sh` (Verilator).

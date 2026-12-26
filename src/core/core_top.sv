@@ -232,29 +232,34 @@ assign port_tran_sd_dir = 1'b0;     // SD is input and not used
 assign video_skip       = 1'b0;
 
 // tie off the rest of the pins we are not using
-assign cram0_a     = 'h0;
-assign cram0_dq    = {16{1'bZ}};
-assign cram0_clk   = 0;
-assign cram0_adv_n = 1;
-assign cram0_cre   = 0;
-assign cram0_ce0_n = 1;
-assign cram0_ce1_n = 1;
-assign cram0_oe_n  = 1;
-assign cram0_we_n  = 1;
-assign cram0_ub_n  = 1;
-assign cram0_lb_n  = 1;
+// cellular PSRAM 0 and 1: the frame buffer of the CRT output (gb_crt), asynchronous mode
+wire [21:16] crt_cram_a;
+wire [15:0]  crt_cram0_do, crt_cram1_do;
+wire         crt_cram_drive, crt_cram_adv_n, crt_cram_ce_n, crt_cram_oe_n, crt_cram_we_n;
 
-assign cram1_a     = 'h0;
-assign cram1_dq    = {16{1'bZ}};
+assign cram0_a     = crt_cram_a;
+assign cram0_dq    = crt_cram_drive ? crt_cram0_do : {16{1'bZ}};
+assign cram0_clk   = 0;
+assign cram0_adv_n = crt_cram_adv_n;
+assign cram0_cre   = 0;
+assign cram0_ce0_n = crt_cram_ce_n;
+assign cram0_ce1_n = 1;
+assign cram0_oe_n  = crt_cram_oe_n;
+assign cram0_we_n  = crt_cram_we_n;
+assign cram0_ub_n  = crt_cram_ce_n;
+assign cram0_lb_n  = crt_cram_ce_n;
+
+assign cram1_a     = crt_cram_a;
+assign cram1_dq    = crt_cram_drive ? crt_cram1_do : {16{1'bZ}};
 assign cram1_clk   = 0;
-assign cram1_adv_n = 1;
+assign cram1_adv_n = crt_cram_adv_n;
 assign cram1_cre   = 0;
-assign cram1_ce0_n = 1;
+assign cram1_ce0_n = crt_cram_ce_n;
 assign cram1_ce1_n = 1;
-assign cram1_oe_n  = 1;
-assign cram1_we_n  = 1;
-assign cram1_ub_n  = 1;
-assign cram1_lb_n  = 1;
+assign cram1_oe_n  = crt_cram_oe_n;
+assign cram1_we_n  = crt_cram_we_n;
+assign cram1_ub_n  = crt_cram_ce_n;
+assign cram1_lb_n  = crt_cram_ce_n;
 
 assign sram_a      = 'h0;
 assign sram_dq     = {16{1'bZ}};
@@ -476,7 +481,7 @@ end
 
 reg [31:0] boot_settings = 32'h0;
 reg [31:0] run_settings  = 32'h0;
-reg [31:0] crt_settings  = 32'h1;   // [2:0] size, [3] smooth, [5:4] palette, [8:6] SNAC pads
+reg [31:0] crt_settings  = 32'h1;   // [2:0] size, [3] smooth, [5:4] palette, [8:6] SNAC pads, [9] CRT low latency
 wire [31:0] ana_bridge_rd_data;
 wire [31:0] cont1_key_mix, cont2_key_mix;   // Pocket pads mixed with SNAC (Analogizer)
 wire [15:0] snac_p3_key, snac_p4_key;
@@ -1301,6 +1306,7 @@ gb_crt u_crt (
   .mono_w     ( ~isGBC & ~(|tint & ~bw_en) & ~sgb_pal_en ),
 
   .clk        ( clk_sys                 ),
+  .lowlat     ( crt_settings_s[9]       ),
   .size       ( crt_settings_s[2:0]     ),
   .smooth     ( crt_settings_s[3]       ),
   .palette    ( crt_settings_s[5:4]     ),
@@ -1310,7 +1316,18 @@ gb_crt u_crt (
   .out_hs     ( crt_hs                  ),
   .out_vs     ( crt_vs                  ),
   .out_cs     ( crt_cs                  ),
-  .out_de     ( crt_de                  )
+  .out_de     ( crt_de                  ),
+
+  .cram_a     ( crt_cram_a              ),
+  .cram0_do   ( crt_cram0_do            ),
+  .cram1_do   ( crt_cram1_do            ),
+  .cram0_di   ( cram0_dq                ),
+  .cram1_di   ( cram1_dq                ),
+  .cram_drive ( crt_cram_drive          ),
+  .cram_adv_n ( crt_cram_adv_n          ),
+  .cram_ce_n  ( crt_cram_ce_n           ),
+  .cram_oe_n  ( crt_cram_oe_n           ),
+  .cram_we_n  ( crt_cram_we_n           )
 );
 
 wire [2:0] padmap = crt_settings[8:6];   // clk_74a: 0 analogizer.bin, 1..4 assignment 0..3

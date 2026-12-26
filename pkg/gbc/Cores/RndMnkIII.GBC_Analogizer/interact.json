@@ -63,6 +63,26 @@
         ]
       },
       {
+        "name": "CRT sync",
+        "id": 1104,
+        "type": "list",
+        "enabled": true,
+        "persist": true,
+        "address": "0xF3000000",
+        "mask": "0xFFFFFDFF",
+        "defaultval": 0,
+        "options": [
+          {
+            "name": "Stable",
+            "value": 0
+          },
+          {
+            "name": "Low latency",
+            "value": 512
+          }
+        ]
+      },
+      {
         "name": "SNAC pads",
         "id": 1103,
         "type": "list",
