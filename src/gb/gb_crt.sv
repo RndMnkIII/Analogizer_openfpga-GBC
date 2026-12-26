@@ -90,8 +90,9 @@ module gb_crt #(
     // Pixel pairs, and a mark at the end of each frame, cross to clk through a small FIFO.
     // Entry: {mark, row, pair, odd pixel, even pixel}; a mark has the row count in "row" and
     // {mono, border} in the low bits.
-    reg [45:0] fifo [0:255];
-    reg [8:0]  wptr = 9'd0, wgray = 9'd0;
+    // (in LUT RAM: the block RAM of the device is full)
+    (* ramstyle = "MLAB, no_rw_check" *) reg [45:0] fifo [0:31];
+    reg [5:0]  wptr = 6'd0, wgray = 6'd0;
     reg [7:0]  wx = 8'd0, rows = 8'd0;
     reg [14:0] even_px = 15'd0;
     reg        line_open = 1'b0, wide = 1'b0;
@@ -99,11 +100,11 @@ module gb_crt #(
     wire [14:0] px555 = {rgb_w[23:19], rgb_w[15:11], rgb_w[7:3]};
     wire        mark = ce_w && vbl_w && rows != 8'd0;
     wire        pair = ce_w && !vbl_w && !hbl_w && wx[0];
-    wire [8:0]  wptr_n = wptr + 9'd1;
+    wire [5:0]  wptr_n = wptr + 6'd1;
 
     always @(posedge clk_w) begin
         if (mark || pair) begin
-            fifo[wptr[7:0]] <= mark ? {1'b1, rows, 7'd0, 28'd0, mono_w, wide}
+            fifo[wptr[4:0]] <= mark ? {1'b1, rows, 7'd0, 28'd0, mono_w, wide}
                                     : {1'b0, rows, wx[7:1], px555, even_px};
             wptr  <= wptr_n;
             wgray <= wptr_n ^ (wptr_n >> 1);
@@ -357,16 +358,16 @@ module gb_crt #(
     wire [7:0] miss_row = miss0 ? want0 : miss1 ? want1 : want2;
 
     // ============================================================ FIFO, read side
-    reg  [8:0]  rptr = 9'd0, wg1 = 9'd0, wg2 = 9'd0;
+    reg  [5:0]  rptr = 6'd0, wg1 = 6'd0, wg2 = 6'd0;
     reg  [45:0] head;
     reg         head_ok = 1'b0;
-    wire [8:0]  rgray = rptr ^ (rptr >> 1);
+    wire [5:0]  rgray = rptr ^ (rptr >> 1);
     wire        pop;
     always @(posedge clk) begin
         {wg2, wg1} <= {wg1, wgray};
-        head    <= fifo[rptr[7:0]];
+        head    <= fifo[rptr[4:0]];
         head_ok <= rgray != wg2 && !pop;
-        if (pop) rptr <= rptr + 9'd1;
+        if (pop) rptr <= rptr + 6'd1;
     end
 
     // ============================================================ PSRAM
@@ -395,8 +396,10 @@ module gb_crt #(
     reg        lw0 = 1'b0, lw1 = 1'b0;
     reg [14:0] lw_even = 15'd0, lw_odd = 15'd0;
     reg [9:0]  lw_addr = 10'd0;
-    reg [14:0] lba [0:1023];
-    reg [14:0] lbb [0:1023];
+    // Line buffers: the even rows in one, the odd rows in the other (the two rows of a line
+    // are one of each), two rows each: one block of RAM apiece.
+    reg [14:0] lb_even [0:511];
+    reg [14:0] lb_odd [0:511];
     // low latency: the row comes from the ring, one pixel a clock, two clocks of delay
     reg [8:0]  b_col = 9'd0;
     reg        b1 = 1'b0, b2 = 1'b0, b1_last = 1'b0, b2_last = 1'b0;
@@ -414,7 +417,8 @@ module gb_crt #(
 
     always @(posedge clk) begin
         lw0 <= 1'b0; lw1 <= lw0;
-        if (lw) begin lba[lw_at] <= lw_px; lbb[lw_at] <= lw_px; end
+        if (lw && !lw_at[8]) lb_even[{lw_at[9], lw_at[7:0]}] <= lw_px;
+        if (lw &&  lw_at[8]) lb_odd[{lw_at[9], lw_at[7:0]}] <= lw_px;
 
         raddr <= row_addr(f_row, border) + {6'd0, b_col};
         b1 <= b_go; b1_at <= {f_row[1:0], b_col[7:0]}; b1_last <= b_col == src_w - 9'd1;
@@ -510,12 +514,16 @@ module gb_crt #(
     wire        cs0 = ~(interlace ? i_low : p_low);
 
     // stage 1: line buffers
-    reg [14:0] qa, qb;
+    reg [14:0] q_even, q_odd;
+    reg        a_odd = 1'b0, b_odd = 1'b0;
+    wire [14:0] qa = a_odd ? q_odd : q_even;
+    wire [14:0] qb = b_odd ? q_odd : q_even;       // the same row as qa at the last line
     reg        on1 = 1'b0, de1 = 1'b0, hs1 = 1'b0, vs1 = 1'b0, cs1 = 1'b1;
     reg [7:0]  x1 = 8'd0;
     always @(posedge clk) begin
-        qa <= lba[{show_rowa[1:0], x}];
-        qb <= lbb[{show_rowb[1:0], x}];
+        q_even <= lb_even[{show_rowa[0] ? show_rowb[1] : show_rowa[1], x}];
+        q_odd  <= lb_odd[{show_rowa[0] ? show_rowa[1] : show_rowb[1], x}];
+        a_odd  <= show_rowa[0]; b_odd <= show_rowb[0];
         x1 <= x;
         {on1, de1, hs1, vs1, cs1} <= {h_on && showing, de0, hs0, vs0, cs0};
     end
