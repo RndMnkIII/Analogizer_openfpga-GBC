@@ -2,7 +2,7 @@ name: Build Analogizer cores (GB and GBC)
 
 on:
   push:
-    branches: [analogizer]
+    branches: [master]
     paths-ignore: ['**.md']
   pull_request:
   workflow_dispatch:
@@ -113,13 +113,13 @@ jobs:
 
   # The version in both core.json files must match .github/release-tag.
   # Publishes the release named in .github/release-tag (notes: .github/release-notes.md)
-  # once, after a successful build on the analogizer branch. CI creates the tag.
+  # once, after a successful build on the master branch. CI creates the tag.
   # A push whose head commit message holds [republish] replaces that release (and moves
   # its tag to this commit); any other push leaves an existing release alone.
   release:
     name: Release
     needs: [sim, build]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/analogizer'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
     permissions:
       contents: write

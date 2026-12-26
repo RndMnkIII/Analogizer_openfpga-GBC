@@ -1,6 +1,6 @@
 # Game Boy / Game Boy Color with Analogizer
 
-This branch adds [Analogizer](https://github.com/RndMnkIII/Analogizer) support to budude2's Game Boy and Game Boy Color cores for the Analogue Pocket: analog video for CRT TVs, PVMs and VGA monitors, and SNAC controllers. The Pocket screen, the Dock, the link port, saves, save states and sleep work as in the original cores.
+This version adds [Analogizer](https://github.com/RndMnkIII/Analogizer) support to budude2's Game Boy and Game Boy Color cores for the Analogue Pocket: analog video for CRT TVs, PVMs and VGA monitors, and SNAC controllers. The Pocket screen, the Dock, the link port, saves, save states and sleep work as in the original cores.
 
 * Cores: `RndMnkIII.GB_Analogizer` and `RndMnkIII.GBC_Analogizer`. They are separate cores that install next to `budude2.GB` / `budude2.GBC`, and share with them the BIOS files and ROMs in `Assets/gb/common` and `Assets/gbc/common`. Saves follow the ROM, so they are shared too.
 * Version 1.4.2 is based on budude2's 1.4.0.
@@ -67,9 +67,9 @@ DB15, NES, SNES, PSX (digital or analog) and N64, for up to two players (more on
 
 ## 6. Link port
 
-The link port is not used by the Analogizer and works between two Pockets with a link cable, each with or without its own Analogizer. This branch changes two things compared with the original cores:
+The link port is not used by the Analogizer and works between two Pockets with a link cable, each with or without its own Analogizer. This version changes two things compared with the original cores:
 
-* **CGB high speed clock** (SC bit 1) in Game Boy Color games: 262144 Hz, or 524288 Hz in double speed mode. The original cores always use 8192 Hz (16384 Hz in double speed). Both Pockets should run this branch for games that use it.
+* **CGB high speed clock** (SC bit 1) in Game Boy Color games: 262144 Hz, or 524288 Hz in double speed mode. The original cores always use 8192 Hz (16384 Hz in double speed). Both Pockets should run this version for games that use it.
 * **Synchronizers** on the clock and data inputs.
 
 `sim/link/run.sh` tests two ports crossed with independent clocks and cable delay, at all speeds. It has not been tested between two real Pockets.
