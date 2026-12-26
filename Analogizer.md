@@ -66,7 +66,13 @@ The output runs a few lines behind the LCD of the emulated console, with no whol
 DB15, NES, SNES, PSX (digital or analog) and N64, for up to two players (more only with a PC Engine multitap, for SGB games). A player with a SNAC controller keeps the Pocket layout: **R1** is fast forward. The keyboard and light gun SNAC types are not used by these cores.
 
 ## 6. Link port
-The link port is not used by the Analogizer and works as in the original cores, between two Pockets with a link cable, each with or without its own Analogizer.
+
+The link port is not used by the Analogizer and works between two Pockets with a link cable, each with or without its own Analogizer. This branch changes two things compared with the original cores:
+
+* **CGB high speed clock** (SC bit 1) in Game Boy Color games: 262144 Hz, or 524288 Hz in double speed mode. The original cores always use 8192 Hz (16384 Hz in double speed). Both Pockets should run this branch for games that use it.
+* **Synchronizers** on the clock and data inputs.
+
+`sim/link/run.sh` tests two ports crossed with independent clocks and cable delay, at all speeds. It has not been tested between two real Pockets.
 
 ## 7. How it works
 `src/gb/gb_crt.sv` stores the rows that `lcd.v` draws (after palettes, color correction and SGB border) in a RAM ring of rows (128 rows of 160 pixels, or 8 of 256 with the SGB border), 15 bits per pixel, and shows it with its own sync generator. Both run from the same PLL, so the output frame is exactly as long as the LCD frame and stays a fixed distance behind it. When the phase is wrong (start up, a change of format) frames are stretched or shortened by at most 0.7 %, so the screen keeps its sync; locking takes a few seconds at most.

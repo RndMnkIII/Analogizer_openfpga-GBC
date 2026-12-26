@@ -1,5 +1,5 @@
 # Gameboy/Game Boy Color for Analogue Pocket, with Analogizer
-> **Analogizer branch** by [RndMnkIII](https://github.com/RndMnkIII): analog video (240p, 480i, 480p / VGA) and SNAC controllers through the [Analogizer](https://github.com/RndMnkIII/Analogizer) adapter. The link port works as usual. **Game cartridges are not supported**: the cartridge port is used by the Analogizer. Setup and options in **[Analogizer.md](Analogizer.md)**.
+> **Analogizer branch** by [RndMnkIII](https://github.com/RndMnkIII): analog video (240p, 480i, 480p / VGA) and SNAC controllers through the [Analogizer](https://github.com/RndMnkIII/Analogizer) adapter. The link port also supports the CGB high speed clock. **Game cartridges are not supported**: the cartridge port is used by the Analogizer. Setup and options in **[Analogizer.md](Analogizer.md)**.
 
 Ported from the original core developed at https://github.com/MiSTer-devel/Gameboy_MiSTer
 
