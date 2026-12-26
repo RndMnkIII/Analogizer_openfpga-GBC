@@ -61,7 +61,7 @@ The Pocket's display modes (LCD filters and colors) are applied by the Pocket to
 The frame rate is the one of the Game Boy, so no frame is dropped or repeated. The 31 kHz formats are **not** exact VESA or CEA timings: most CRT monitors accept them, some LCD monitors and capture devices may not. On SVGA the scanline setting of modes 6 to 8 applies; HQ2x (mode 9) looks like mode 5.
 
 ## 4. Latency
-The output runs a few lines behind the LCD of the emulated console, with no whole-frame buffer. By design: about 0.2 ms at the top of the picture, growing to about 6 ms at the bottom on the enlarged sizes, because the picture is drawn taller than the LCD scan.
+It depends on **CRT sync**. **Stable** (default) keeps whole frames in PSRAM and delays the picture by up to one frame. **Low latency** has no frame buffer and runs a few LCD lines behind the console (3 lines of delay).
 
 ## 5. SNAC controllers
 DB15, NES, SNES, PSX (digital or analog) and N64, for up to two players (more only with a PC Engine multitap, for SGB games). A player with a SNAC controller keeps the Pocket layout: **R1** is fast forward. The keyboard and light gun SNAC types are not used by these cores.
